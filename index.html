@@ -1,0 +1,1709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apache Kafka: Complete System Design Deep Dive</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=IBM+Plex+Mono:wght@400;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c10;
+    --surface: #111318;
+    --surface2: #181c24;
+    --border: #1e2430;
+    --border-bright: #2a3445;
+    --kafka-orange: #ff6b35;
+    --kafka-gold: #f5a623;
+    --kafka-blue: #4a9eff;
+    --kafka-green: #2ecc71;
+    --kafka-purple: #a78bfa;
+    --kafka-red: #ef4444;
+    --kafka-cyan: #22d3ee;
+    --text: #e8eaf0;
+    --text-muted: #6b7a94;
+    --text-dim: #3d4a5c;
+    --code-bg: #0d1117;
+    --accent-line: linear-gradient(90deg, #ff6b35, #f5a623, #4a9eff);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Outfit', sans-serif;
+    font-weight: 400;
+    line-height: 1.7;
+    font-size: 16px;
+  }
+
+  /* ─── NOISE TEXTURE OVERLAY ─── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.5;
+  }
+
+  .page-wrap { position: relative; z-index: 1; max-width: 920px; margin: 0 auto; padding: 0 24px 80px; }
+
+  /* ─── HERO ─── */
+  .hero {
+    padding: 72px 0 48px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -120px; right: -200px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(255,107,53,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255,107,53,0.1);
+    border: 1px solid rgba(255,107,53,0.25);
+    color: var(--kafka-orange);
+    padding: 6px 14px;
+    border-radius: 100px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+  .hero-badge .dot { width: 6px; height: 6px; background: var(--kafka-orange); border-radius: 50%; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+  .hero h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(2.2rem, 5vw, 3.8rem);
+    line-height: 1.15;
+    color: #fff;
+    margin-bottom: 20px;
+  }
+  .hero h1 em { font-style: italic; color: var(--kafka-orange); }
+
+  .hero-sub {
+    font-size: 1.05rem;
+    color: var(--text-muted);
+    max-width: 640px;
+    line-height: 1.8;
+    margin-bottom: 32px;
+  }
+
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: center;
+    font-size: 13px;
+    color: var(--text-muted);
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .meta-row span { display: flex; align-items: center; gap: 6px; }
+
+  .accent-bar {
+    height: 3px;
+    background: var(--accent-line);
+    border-radius: 2px;
+    margin: 40px 0;
+  }
+
+  /* ─── TABLE OF CONTENTS ─── */
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border-bright);
+    border-radius: 12px;
+    padding: 28px 32px;
+    margin-bottom: 56px;
+  }
+  .toc-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--kafka-gold);
+    margin-bottom: 16px;
+  }
+  .toc ol {
+    list-style: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 24px;
+  }
+  .toc li { counter-increment: toc-counter; }
+  .toc a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 14px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    transition: color 0.2s;
+  }
+  .toc a::before {
+    content: counter(toc-counter, decimal-leading-zero);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+  .toc a:hover { color: var(--kafka-orange); }
+  .toc { counter-reset: toc-counter; }
+
+  /* ─── SECTIONS ─── */
+  .section { margin-bottom: 72px; }
+
+  .section-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .section-label .num {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--kafka-orange);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+  .section-label .bar {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  h2 {
+    font-family: 'DM Serif Display', serif;
+    font-size: 2rem;
+    color: #fff;
+    margin-bottom: 20px;
+    line-height: 1.2;
+  }
+  h3 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--kafka-gold);
+    margin: 32px 0 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    letter-spacing: 0.03em;
+  }
+  h4 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--kafka-cyan);
+    margin: 20px 0 8px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  p { margin-bottom: 16px; color: #c8cdd8; }
+
+  strong { color: var(--text); font-weight: 600; }
+
+  /* ─── CALLOUT BOXES ─── */
+  .callout {
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin: 24px 0;
+    border-left: 3px solid;
+    font-size: 0.92rem;
+  }
+  .callout.info { background: rgba(74,158,255,0.07); border-color: var(--kafka-blue); }
+  .callout.warning { background: rgba(245,166,35,0.07); border-color: var(--kafka-gold); }
+  .callout.success { background: rgba(46,204,113,0.07); border-color: var(--kafka-green); }
+  .callout.danger { background: rgba(239,68,68,0.07); border-color: var(--kafka-red); }
+  .callout-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 8px;
+  }
+  .callout.info .callout-title { color: var(--kafka-blue); }
+  .callout.warning .callout-title { color: var(--kafka-gold); }
+  .callout.success .callout-title { color: var(--kafka-green); }
+  .callout.danger .callout-title { color: var(--kafka-red); }
+
+  /* ─── DIAGRAMS ─── */
+  .diagram-wrap {
+    background: var(--code-bg);
+    border: 1px solid var(--border-bright);
+    border-radius: 12px;
+    margin: 28px 0;
+    overflow: hidden;
+  }
+  .diagram-header {
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .diagram-header .dots { display:flex; gap:5px; }
+  .diagram-header .dots span { width:10px; height:10px; border-radius:50%; }
+  .diagram-header .dots .r { background:#ff5f57; }
+  .diagram-header .dots .y { background:#febc2e; }
+  .diagram-header .dots .g { background:#28c840; }
+  .diagram-header .label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-left: 6px;
+  }
+  .diagram-body { padding: 24px; overflow-x: auto; }
+  .diagram-body svg { max-width: 100%; display: block; margin: 0 auto; }
+
+  /* ─── CODE ─── */
+  pre, code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    padding: 20px;
+    overflow-x: auto;
+    margin: 16px 0;
+    line-height: 1.7;
+    color: #abb2bf;
+  }
+  code { background: rgba(255,107,53,0.1); color: var(--kafka-orange); padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+
+  /* ─── FEATURE GRID ─── */
+  .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    margin: 24px 0;
+  }
+  .feature-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+  .feature-card:hover { border-color: var(--kafka-orange); transform: translateY(-2px); }
+  .feature-icon { font-size: 1.6rem; margin-bottom: 12px; }
+  .feature-title { font-weight: 600; font-size: 0.95rem; color: var(--text); margin-bottom: 6px; }
+  .feature-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.6; }
+
+  /* ─── TABLE ─── */
+  .table-wrap { overflow-x: auto; margin: 24px 0; border-radius: 10px; border: 1px solid var(--border-bright); }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    background: var(--surface);
+    padding: 12px 16px;
+    text-align: left;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--kafka-gold);
+    border-bottom: 1px solid var(--border-bright);
+  }
+  td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    color: #c8cdd8;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+
+  /* ─── Q&A ─── */
+  .qa-block {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin: 20px 0;
+    overflow: hidden;
+  }
+  .qa-q {
+    background: var(--surface);
+    padding: 16px 20px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    cursor: pointer;
+  }
+  .qa-q-badge {
+    background: rgba(255,107,53,0.15);
+    color: var(--kafka-orange);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .qa-q-text { font-weight: 600; font-size: 0.95rem; color: var(--text); }
+  .qa-a {
+    padding: 16px 20px;
+    background: var(--code-bg);
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+    color: #b0b8cc;
+    line-height: 1.75;
+  }
+  .qa-a p { margin-bottom: 10px; color: #b0b8cc; }
+  .qa-a p:last-child { margin-bottom: 0; }
+
+  /* ─── TIMELINE / STEP FLOW ─── */
+  .steps { margin: 24px 0; }
+  .step {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 24px;
+    position: relative;
+  }
+  .step::before {
+    content: '';
+    position: absolute;
+    left: 19px;
+    top: 40px;
+    bottom: -24px;
+    width: 2px;
+    background: var(--border);
+  }
+  .step:last-child::before { display: none; }
+  .step-num {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px solid var(--kafka-orange);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--kafka-orange);
+    flex-shrink: 0;
+  }
+  .step-content { padding-top: 8px; }
+  .step-title { font-weight: 600; font-size: 0.95rem; color: var(--text); margin-bottom: 4px; }
+  .step-desc { font-size: 0.87rem; color: var(--text-muted); line-height: 1.65; }
+
+  /* ─── PILL TAGS ─── */
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .tag {
+    padding: 4px 12px;
+    border-radius: 100px;
+    font-size: 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 500;
+    border: 1px solid;
+  }
+  .tag.orange { background: rgba(255,107,53,0.1); border-color: rgba(255,107,53,0.3); color: var(--kafka-orange); }
+  .tag.blue { background: rgba(74,158,255,0.1); border-color: rgba(74,158,255,0.3); color: var(--kafka-blue); }
+  .tag.green { background: rgba(46,204,113,0.1); border-color: rgba(46,204,113,0.3); color: var(--kafka-green); }
+  .tag.purple { background: rgba(167,139,250,0.1); border-color: rgba(167,139,250,0.3); color: var(--kafka-purple); }
+  .tag.cyan { background: rgba(34,211,238,0.1); border-color: rgba(34,211,238,0.3); color: var(--kafka-cyan); }
+  .tag.gold { background: rgba(245,166,35,0.1); border-color: rgba(245,166,35,0.3); color: var(--kafka-gold); }
+
+  /* ─── PERF METRICS ─── */
+  .metrics-row { display: flex; flex-wrap: wrap; gap: 16px; margin: 24px 0; }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border-bright);
+    border-radius: 10px;
+    padding: 20px 24px;
+    flex: 1;
+    min-width: 160px;
+  }
+  .metric-val {
+    font-family: 'DM Serif Display', serif;
+    font-size: 2.2rem;
+    color: var(--kafka-orange);
+    line-height: 1;
+    margin-bottom: 6px;
+  }
+  .metric-label { font-size: 12px; color: var(--text-muted); font-family: 'IBM Plex Mono', monospace; }
+
+  /* ─── DIVIDER ─── */
+  .divider { height: 1px; background: var(--border); margin: 48px 0; }
+
+  /* ─── FOOTER ─── */
+  .footer {
+    padding: 32px 0;
+    border-top: 1px solid var(--border);
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-muted);
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  @media (max-width: 600px) {
+    .toc ol { grid-template-columns: 1fr; }
+    .metrics-row { flex-direction: column; }
+  }
+
+  /* ─── ANNOTATION ─── */
+  .annotation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 8px;
+  }
+  .annotation::before { content: '↑'; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="page-wrap">
+
+  <!-- ══════════════════ HERO ══════════════════ -->
+  <div class="hero">
+    <div class="hero-badge"><span class="dot"></span>System Design Deep Dive</div>
+    <h1>Apache Kafka:<br><em>Complete System Design</em></h1>
+    <p class="hero-sub">
+      A comprehensive technical breakdown of how Kafka works internally — its architecture, what makes it fast, how it scales, and an end-to-end message journey. Built for engineers preparing for system design interviews and anyone who wants to understand one of the most influential distributed systems ever built.
+    </p>
+    <div class="meta-row">
+      <span>⚡ Kafka 4.x (KRaft Mode)</span>
+      <span>📖 ~15 min read</span>
+      <span>✅ Verified against official docs</span>
+      <span>🎯 Google / Meta / Amazon interview ready</span>
+    </div>
+  </div>
+
+  <div class="accent-bar"></div>
+
+  <!-- ══════════════════ TOC ══════════════════ -->
+  <div class="toc">
+    <div class="toc-title">// Table of Contents</div>
+    <ol>
+      <li><a href="#what">What is Kafka?</a></li>
+      <li><a href="#features">Major Features</a></li>
+      <li><a href="#components">Core Components</a></li>
+      <li><a href="#architecture">High-Level Architecture</a></li>
+      <li><a href="#storage">Storage Internals</a></li>
+      <li><a href="#fast">Why Kafka is Fast</a></li>
+      <li><a href="#scalable">How Kafka Scales</a></li>
+      <li><a href="#replication">Replication & Fault Tolerance</a></li>
+      <li><a href="#e2e">End-to-End Message Flow</a></li>
+      <li><a href="#infra">Infrastructure Design</a></li>
+      <li><a href="#interview">Google Interview Q&A</a></li>
+      <li><a href="#tradeoffs">Tradeoffs & Design Decisions</a></li>
+    </ol>
+  </div>
+
+  <!-- ══════════════════ 1. WHAT ══════════════════ -->
+  <div class="section" id="what">
+    <div class="section-label"><span class="num">01</span><div class="bar"></div></div>
+    <h2>What is Apache Kafka?</h2>
+    <p>
+      Apache Kafka is an open-source <strong>distributed event streaming platform</strong> originally built at LinkedIn in 2011 and later open-sourced under the Apache Software Foundation. It was designed to solve a single hard problem: <em>how do you move millions of events per second, durably, in real time, across a distributed system?</em>
+    </p>
+    <p>
+      Kafka is not a traditional message queue. It is fundamentally a <strong>distributed, persistent, append-only commit log</strong>. Producers write records to the end of a log, and consumers read from any position in that log at their own pace — independently, and without the broker "forgetting" the data after one consumer reads it.
+    </p>
+
+    <div class="callout info">
+      <div class="callout-title">Key Insight</div>
+      Kafka was inspired by LinkedIn's internal "Databus" changelog caching service. Unlike traditional message queues (RabbitMQ, ActiveMQ), Kafka retains messages for a configurable period and allows any consumer to re-read historical data — making it both a message bus and a distributed database transaction log.
+    </div>
+
+    <h3>// Primary Use Cases</h3>
+    <div class="feature-grid">
+      <div class="feature-card">
+        <div class="feature-icon">📡</div>
+        <div class="feature-title">Real-Time Event Streaming</div>
+        <div class="feature-desc">Process events as they happen — user activity, IoT sensor data, financial transactions, fraud signals.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔗</div>
+        <div class="feature-title">Microservices Decoupling</div>
+        <div class="feature-desc">Async communication between services without tight coupling. Producer and consumer evolve independently.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🪵</div>
+        <div class="feature-title">Log Aggregation</div>
+        <div class="feature-desc">Centralize logs from hundreds of services into a single stream for analysis (ELK, Splunk, etc.).</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔁</div>
+        <div class="feature-title">Event Sourcing / CQRS</div>
+        <div class="feature-desc">Use Kafka as the source of truth — replay events to rebuild state, power audit logs, enable time travel.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔄</div>
+        <div class="feature-title">Data Pipeline / ETL</div>
+        <div class="feature-desc">Move data between databases, data lakes (S3, HDFS), data warehouses in real time via Kafka Connect.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">📊</div>
+        <div class="feature-title">Stream Processing</div>
+        <div class="feature-desc">Run stateful transformations, windowed aggregations, and joins using Kafka Streams or Apache Flink.</div>
+      </div>
+    </div>
+
+    <div class="metrics-row">
+      <div class="metric-card"><div class="metric-val">1M+</div><div class="metric-label">msg/sec per broker</div></div>
+      <div class="metric-card"><div class="metric-val">&lt;5ms</div><div class="metric-label">end-to-end latency (p99)</div></div>
+      <div class="metric-card"><div class="metric-val">10TB+</div><div class="metric-label">daily at large orgs</div></div>
+      <div class="metric-card"><div class="metric-val">80%</div><div class="metric-label">Fortune 100 companies use Kafka</div></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 2. FEATURES ══════════════════ -->
+  <div class="section" id="features">
+    <div class="section-label"><span class="num">02</span><div class="bar"></div></div>
+    <h2>Major Features</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Feature</th>
+            <th>What It Means</th>
+            <th>How Achieved</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>High Throughput</strong></td><td>Millions of messages/sec per broker</td><td>Sequential I/O, batching, zero-copy, OS page cache</td></tr>
+          <tr><td><strong>Low Latency</strong></td><td>Sub-millisecond to single-digit ms</td><td>sendfile() syscall, memory-mapped I/O, NIO</td></tr>
+          <tr><td><strong>Fault Tolerance</strong></td><td>Data survives broker failures</td><td>Partition replication (ISR), configurable acks</td></tr>
+          <tr><td><strong>Scalability</strong></td><td>Scale horizontally by adding brokers</td><td>Topic partitioning, partition rebalancing</td></tr>
+          <tr><td><strong>Durability</strong></td><td>Data persisted to disk, configurable retention</td><td>Append-only log segments, fsync policies</td></tr>
+          <tr><td><strong>Exactly-Once Semantics</strong></td><td>No duplicate or lost messages</td><td>Idempotent producers + Kafka Transactions (2PC)</td></tr>
+          <tr><td><strong>Message Ordering</strong></td><td>Strict ordering within a partition</td><td>Monotonically increasing offsets per partition</td></tr>
+          <tr><td><strong>Consumer Replay</strong></td><td>Re-consume old messages at any time</td><td>Log retention (time/size-based), offset reset</td></tr>
+          <tr><td><strong>Back-Pressure Handling</strong></td><td>Consumer controls its own read pace</td><td>Pull-based consumer model</td></tr>
+          <tr><td><strong>Multi-tenancy</strong></td><td>Multiple teams share one cluster</td><td>Topic isolation, ACLs, quotas per client</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>// Four Core APIs</h3>
+    <div class="feature-grid">
+      <div class="feature-card">
+        <div class="feature-icon">✍️</div>
+        <div class="feature-title">Producer API</div>
+        <div class="feature-desc">Write (publish) event streams to topics. Supports batching, compression, partitioning strategies, and delivery guarantees (acks).</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">📥</div>
+        <div class="feature-title">Consumer API</div>
+        <div class="feature-desc">Read (subscribe) events from topics. Pull-based model. Consumer groups enable parallel processing across partitions.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">⚙️</div>
+        <div class="feature-title">Kafka Streams API</div>
+        <div class="feature-desc">Java library for stateful stream processing — joins, aggregations, windowing — running inside your application. No separate cluster needed.</div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔌</div>
+        <div class="feature-title">Kafka Connect API</div>
+        <div class="feature-desc">Framework for integrating Kafka with external systems. Source connectors ingest data; sink connectors push data out (JDBC, S3, Elasticsearch, etc.).</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 3. COMPONENTS ══════════════════ -->
+  <div class="section" id="components">
+    <div class="section-label"><span class="num">03</span><div class="bar"></div></div>
+    <h2>Core Components</h2>
+
+    <h3>// Topics & Partitions</h3>
+    <p>
+      A <strong>Topic</strong> is a named, logical channel to which producers write and from which consumers read — like a table in a database, but as a stream. Each topic is split into one or more <strong>Partitions</strong>, which are the fundamental unit of parallelism and scalability in Kafka.
+    </p>
+    <p>
+      Each partition is an ordered, immutable sequence of records. Each record in a partition gets a unique, monotonically increasing integer called an <strong>Offset</strong>. Once assigned, an offset is never reused — even after the record is deleted.
+    </p>
+
+    <!-- TOPIC / PARTITION DIAGRAM -->
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">Topics, Partitions & Offsets</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="820" height="260" viewBox="0 0 820 260" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="partGrad0" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ff6b35" stop-opacity="0.15"/>
+              <stop offset="100%" stop-color="#ff6b35" stop-opacity="0.04"/>
+            </linearGradient>
+            <linearGradient id="partGrad1" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#4a9eff" stop-opacity="0.15"/>
+              <stop offset="100%" stop-color="#4a9eff" stop-opacity="0.04"/>
+            </linearGradient>
+            <linearGradient id="partGrad2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#2ecc71" stop-opacity="0.15"/>
+              <stop offset="100%" stop-color="#2ecc71" stop-opacity="0.04"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Topic label -->
+          <rect x="10" y="10" width="160" height="240" rx="8" fill="#111318" stroke="#2a3445"/>
+          <text x="90" y="36" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="11" font-weight="600" letter-spacing="1">TOPIC</text>
+          <text x="90" y="54" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="13" font-weight="700">orders</text>
+          <line x1="10" y1="64" x2="170" y2="64" stroke="#2a3445"/>
+          <text x="90" y="84" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="10">Partition 0</text>
+          <text x="90" y="98" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="10">Partition 1</text>
+          <text x="90" y="112" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="10">Partition 2</text>
+          <text x="90" y="150" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="10">3 Partitions</text>
+          <text x="90" y="168" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="10">RF = 3</text>
+          <text x="90" y="210" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">retention: 7 days</text>
+
+          <!-- Arrow -->
+          <path d="M175 130 L200 130" stroke="#2a3445" stroke-width="2" marker-end="url(#arr)"/>
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#6b7a94"/>
+            </marker>
+          </defs>
+
+          <!-- Partition 0 -->
+          <rect x="205" y="30" width="590" height="52" rx="6" fill="url(#partGrad0)" stroke="#ff6b35" stroke-opacity="0.3"/>
+          <text x="215" y="50" fill="#ff6b35" font-family="IBM Plex Mono" font-size="10" font-weight="600">P0 — Leader: Broker 1</text>
+          <g transform="translate(215,56)">
+            <rect width="54" height="18" rx="3" fill="#ff6b3520"/><text x="27" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 0</text>
+            <rect x="58" width="54" height="18" rx="3" fill="#ff6b3520"/><text x="85" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 1</text>
+            <rect x="116" width="54" height="18" rx="3" fill="#ff6b3520"/><text x="143" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 2</text>
+            <rect x="174" width="54" height="18" rx="3" fill="#ff6b3520"/><text x="201" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 3</text>
+            <rect x="232" width="54" height="18" rx="3" fill="#ff6b3520"/><text x="259" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 4</text>
+            <rect x="290" width="54" height="18" rx="3" fill="#ff6b3520"/><text x="317" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">offset 5</text>
+            <rect x="348" width="58" height="18" rx="3" fill="#ff6b3530" stroke="#ff6b35" stroke-dasharray="3,2"/><text x="377" y="13" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">← append</text>
+          </g>
+
+          <!-- Partition 1 -->
+          <rect x="205" y="100" width="590" height="52" rx="6" fill="url(#partGrad1)" stroke="#4a9eff" stroke-opacity="0.3"/>
+          <text x="215" y="120" fill="#4a9eff" font-family="IBM Plex Mono" font-size="10" font-weight="600">P1 — Leader: Broker 2</text>
+          <g transform="translate(215,126)">
+            <rect width="54" height="18" rx="3" fill="#4a9eff20"/><text x="27" y="13" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">offset 0</text>
+            <rect x="58" width="54" height="18" rx="3" fill="#4a9eff20"/><text x="85" y="13" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">offset 1</text>
+            <rect x="116" width="54" height="18" rx="3" fill="#4a9eff20"/><text x="143" y="13" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">offset 2</text>
+            <rect x="174" width="54" height="18" rx="3" fill="#4a9eff20"/><text x="201" y="13" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">offset 3</text>
+            <rect x="232" width="58" height="18" rx="3" fill="#4a9eff30" stroke="#4a9eff" stroke-dasharray="3,2"/><text x="261" y="13" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">← append</text>
+          </g>
+
+          <!-- Partition 2 -->
+          <rect x="205" y="170" width="590" height="52" rx="6" fill="url(#partGrad2)" stroke="#2ecc71" stroke-opacity="0.3"/>
+          <text x="215" y="190" fill="#2ecc71" font-family="IBM Plex Mono" font-size="10" font-weight="600">P2 — Leader: Broker 3</text>
+          <g transform="translate(215,196)">
+            <rect width="54" height="18" rx="3" fill="#2ecc7120"/><text x="27" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">offset 0</text>
+            <rect x="58" width="54" height="18" rx="3" fill="#2ecc7120"/><text x="85" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">offset 1</text>
+            <rect x="116" width="54" height="18" rx="3" fill="#2ecc7120"/><text x="143" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">offset 2</text>
+            <rect x="174" width="54" height="18" rx="3" fill="#2ecc7120"/><text x="201" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">offset 3</text>
+            <rect x="232" width="54" height="18" rx="3" fill="#2ecc7120"/><text x="259" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">offset 4</text>
+            <rect x="290" width="58" height="18" rx="3" fill="#2ecc7130" stroke="#2ecc71" stroke-dasharray="3,2"/><text x="319" y="13" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">← append</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <p class="annotation">Each partition is an independent, ordered, append-only log. Producers write to the tail; consumers read from any offset.</p>
+
+    <h3>// Producers</h3>
+    <p>
+      Producers are client applications that <strong>publish (write) events</strong> to Kafka topics. They decide which partition to write to using one of three strategies:
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; margin-bottom:16px; line-height:2;">
+      <li><strong>Key-based partitioning:</strong> <code>hash(key) % numPartitions</code> — guarantees all events with the same key go to the same partition (ordering guarantee per entity, e.g., all events for userId=123 stay together).</li>
+      <li><strong>Round-robin:</strong> When no key is provided, messages are distributed evenly across partitions (maximizes throughput).</li>
+      <li><strong>Custom partitioner:</strong> Implement the <code>Partitioner</code> interface for business-specific routing logic.</li>
+    </ul>
+
+    <h3>// Consumers & Consumer Groups</h3>
+    <p>
+      Consumers read events from topic partitions. The key insight is the <strong>Consumer Group</strong> model:
+    </p>
+    <div class="callout success">
+      <div class="callout-title">Consumer Group Rule</div>
+      Within a consumer group, each partition is assigned to exactly ONE consumer. Different consumer groups each get their own independent copy of every message. This means you can have multiple downstream systems each receiving every event, with each system processing it in parallel via its own group.
+    </div>
+
+    <!-- CONSUMER GROUP DIAGRAM -->
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">Consumer Group Partition Assignment</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="780" height="280" viewBox="0 0 780 280" xmlns="http://www.w3.org/2000/svg">
+          <!-- Topic box -->
+          <rect x="20" y="60" width="160" height="160" rx="8" fill="#111318" stroke="#2a3445"/>
+          <text x="100" y="82" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="10" font-weight="600">TOPIC: orders</text>
+          <rect x="35" y="95" width="130" height="28" rx="4" fill="#ff6b3515" stroke="#ff6b3540"/>
+          <text x="100" y="114" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="11">Partition 0</text>
+          <rect x="35" y="135" width="130" height="28" rx="4" fill="#4a9eff15" stroke="#4a9eff40"/>
+          <text x="100" y="154" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="11">Partition 1</text>
+          <rect x="35" y="175" width="130" height="28" rx="4" fill="#2ecc7115" stroke="#2ecc7140"/>
+          <text x="100" y="194" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="11">Partition 2</text>
+
+          <!-- Consumer Group A -->
+          <rect x="230" y="10" width="240" height="260" rx="8" fill="#111318" stroke="#a78bfa40"/>
+          <text x="350" y="32" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="10" font-weight="600">CONSUMER GROUP A</text>
+          <text x="350" y="48" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">analytics-service</text>
+
+          <rect x="252" y="65" width="196" height="50" rx="6" fill="#a78bfa10" stroke="#a78bfa30"/>
+          <text x="350" y="86" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="11">Consumer A1</text>
+          <text x="350" y="103" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">reads P0</text>
+
+          <rect x="252" y="130" width="196" height="50" rx="6" fill="#a78bfa10" stroke="#a78bfa30"/>
+          <text x="350" y="151" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="11">Consumer A2</text>
+          <text x="350" y="168" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">reads P1</text>
+
+          <rect x="252" y="195" width="196" height="50" rx="6" fill="#a78bfa10" stroke="#a78bfa30"/>
+          <text x="350" y="216" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="11">Consumer A3</text>
+          <text x="350" y="233" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">reads P2</text>
+
+          <!-- Consumer Group B -->
+          <rect x="510" y="10" width="240" height="175" rx="8" fill="#111318" stroke="#22d3ee40"/>
+          <text x="630" y="32" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="10" font-weight="600">CONSUMER GROUP B</text>
+          <text x="630" y="48" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">audit-service</text>
+
+          <rect x="530" y="65" width="200" height="50" rx="6" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="630" y="86" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="11">Consumer B1</text>
+          <text x="630" y="103" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">reads P0 + P1</text>
+
+          <rect x="530" y="130" width="200" height="50" rx="6" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="630" y="151" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="11">Consumer B2</text>
+          <text x="630" y="168" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">reads P2</text>
+
+          <!-- Arrows P0 -->
+          <path d="M168 109 L228 87" stroke="#ff6b3580" stroke-width="1.5" marker-end="url(#arOr)"/>
+          <path d="M168 109 L508 87" stroke="#ff6b3550" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arOr)"/>
+          <!-- Arrows P1 -->
+          <path d="M168 149 L228 152" stroke="#4a9eff80" stroke-width="1.5" marker-end="url(#arBl)"/>
+          <path d="M168 149 L508 87" stroke="#4a9eff50" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arBl)"/>
+          <!-- Arrows P2 -->
+          <path d="M168 189 L228 217" stroke="#2ecc7180" stroke-width="1.5" marker-end="url(#arGr)"/>
+          <path d="M168 189 L508 152" stroke="#2ecc7150" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arGr)"/>
+
+          <defs>
+            <marker id="arOr" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#ff6b35"/></marker>
+            <marker id="arBl" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#4a9eff"/></marker>
+            <marker id="arGr" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker>
+          </defs>
+
+          <text x="395" y="270" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">Each group gets ALL messages independently. Within a group, partitions are assigned exclusively to one consumer.</text>
+        </svg>
+      </div>
+    </div>
+
+    <h3>// Brokers</h3>
+    <p>
+      A <strong>Broker</strong> is a Kafka server process. It stores partition data on disk, serves reads/writes from producers and consumers, and replicates data to follower brokers. A cluster is a set of brokers. In a topic with replication factor 3, each partition has 1 leader and 2 follower replicas distributed across different brokers. All reads and writes for a partition go through its <strong>Partition Leader</strong>.
+    </p>
+
+    <h3>// KRaft Controller (Kafka 4.x — ZooKeeper is gone)</h3>
+    <div class="callout warning">
+      <div class="callout-title">⚠️ Important: Kafka 4.0 (March 2025) Removed ZooKeeper Entirely</div>
+      Since Kafka 2.8, KRaft (Kafka Raft metadata mode) was introduced as an alternative to ZooKeeper. In <strong>Kafka 4.0</strong>, ZooKeeper support was completely removed. KRaft is now the ONLY supported metadata management mode. This is critical knowledge for modern interviews.
+    </div>
+    <p>
+      In KRaft mode, a quorum of Kafka brokers themselves act as controllers, using the <strong>Raft consensus protocol</strong> to manage all cluster metadata (topic configs, partition assignments, leader state). A majority of controllers must be operational for the cluster to function. This eliminates the external ZooKeeper dependency, simplifies operations, and improves metadata update latency.
+    </p>
+  </div>
+
+  <!-- ══════════════════ 4. ARCHITECTURE ══════════════════ -->
+  <div class="section" id="architecture">
+    <div class="section-label"><span class="num">04</span><div class="bar"></div></div>
+    <h2>High-Level Architecture</h2>
+
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">Kafka Cluster — Full Architecture (KRaft Mode)</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="820" height="520" viewBox="0 0 820 520" xmlns="http://www.w3.org/2000/svg">
+          <!-- Background zones -->
+          <rect x="0" y="0" width="820" height="520" rx="0" fill="#0d1117"/>
+
+          <!-- Producers zone -->
+          <rect x="10" y="10" width="155" height="230" rx="8" fill="#111318" stroke="#ff6b3530"/>
+          <text x="87" y="32" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="10" font-weight="600" letter-spacing="1">PRODUCERS</text>
+          <rect x="24" y="44" width="127" height="34" rx="5" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="87" y="66" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Web App</text>
+          <rect x="24" y="88" width="127" height="34" rx="5" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="87" y="110" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Mobile App</text>
+          <rect x="24" y="132" width="127" height="34" rx="5" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="87" y="154" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Microservice</text>
+          <rect x="24" y="176" width="127" height="34" rx="5" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="87" y="198" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">IoT Device</text>
+          <text x="87" y="228" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">batch · compress · ack</text>
+
+          <!-- Consumers zone -->
+          <rect x="10" y="270" width="155" height="230" rx="8" fill="#111318" stroke="#2ecc7130"/>
+          <text x="87" y="292" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="10" font-weight="600" letter-spacing="1">CONSUMERS</text>
+          <rect x="24" y="304" width="127" height="34" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="87" y="326" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Analytics Engine</text>
+          <rect x="24" y="348" width="127" height="34" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="87" y="370" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Alert Service</text>
+          <rect x="24" y="392" width="127" height="34" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="87" y="414" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Data Warehouse</text>
+          <rect x="24" y="436" width="127" height="34" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="87" y="458" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="11">Search Index</text>
+          <text x="87" y="490" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">pull · offset · group</text>
+
+          <!-- Broker Cluster zone -->
+          <rect x="190" y="10" width="440" height="490" rx="10" fill="#0f1218" stroke="#2a3445"/>
+          <text x="410" y="32" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="10" font-weight="600" letter-spacing="1">KAFKA BROKER CLUSTER</text>
+
+          <!-- KRaft Controllers (top) -->
+          <rect x="204" y="42" width="412" height="68" rx="6" fill="#1a1f2e" stroke="#a78bfa40"/>
+          <text x="410" y="60" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="9" font-weight="600">KRAFT CONTROLLER QUORUM (Raft Consensus)</text>
+          <rect x="218" y="68" width="100" height="30" rx="4" fill="#a78bfa15" stroke="#a78bfa40"/>
+          <text x="268" y="87" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="9">Controller 1 ★</text>
+          <rect x="328" y="68" width="100" height="30" rx="4" fill="#a78bfa10" stroke="#a78bfa30"/>
+          <text x="378" y="87" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="9">Controller 2</text>
+          <rect x="438" y="68" width="100" height="30" rx="4" fill="#a78bfa10" stroke="#a78bfa30"/>
+          <text x="488" y="87" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="9">Controller 3</text>
+          <path d="M318 83 L326 83" stroke="#a78bfa50" stroke-width="1.5" stroke-dasharray="3,2"/>
+          <path d="M428 83 L436 83" stroke="#a78bfa50" stroke-width="1.5" stroke-dasharray="3,2"/>
+          <text x="549" y="60" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">metadata</text>
+          <text x="549" y="73" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">& leader</text>
+          <text x="549" y="86" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">election</text>
+
+          <!-- Broker 1 -->
+          <rect x="204" y="125" width="130" height="180" rx="6" fill="#131820" stroke="#ff6b3530"/>
+          <text x="269" y="144" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9" font-weight="600">BROKER 1</text>
+          <rect x="214" y="152" width="110" height="28" rx="4" fill="#ff6b3520" stroke="#ff6b3550"/>
+          <text x="269" y="170" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">P0-Leader (orders)</text>
+          <rect x="214" y="188" width="110" height="28" rx="4" fill="#4a9eff10" stroke="#4a9eff40"/>
+          <text x="269" y="206" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">P1-Follower</text>
+          <rect x="214" y="224" width="110" height="28" rx="4" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="269" y="242" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">P2-Follower</text>
+          <text x="269" y="294" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">log.dir: /data/kafka</text>
+
+          <!-- Broker 2 -->
+          <rect x="345" y="125" width="130" height="180" rx="6" fill="#131820" stroke="#4a9eff30"/>
+          <text x="410" y="144" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9" font-weight="600">BROKER 2</text>
+          <rect x="355" y="152" width="110" height="28" rx="4" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="410" y="170" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">P0-Follower</text>
+          <rect x="355" y="188" width="110" height="28" rx="4" fill="#4a9eff20" stroke="#4a9eff50"/>
+          <text x="410" y="206" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">P1-Leader (orders)</text>
+          <rect x="355" y="224" width="110" height="28" rx="4" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="410" y="242" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">P2-Follower</text>
+          <text x="410" y="294" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">log.dir: /data/kafka</text>
+
+          <!-- Broker 3 -->
+          <rect x="486" y="125" width="130" height="180" rx="6" fill="#131820" stroke="#2ecc7130"/>
+          <text x="551" y="144" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9" font-weight="600">BROKER 3</text>
+          <rect x="496" y="152" width="110" height="28" rx="4" fill="#ff6b3510" stroke="#ff6b3540"/>
+          <text x="551" y="170" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9">P0-Follower</text>
+          <rect x="496" y="188" width="110" height="28" rx="4" fill="#4a9eff10" stroke="#4a9eff40"/>
+          <text x="551" y="206" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9">P1-Follower</text>
+          <rect x="496" y="224" width="110" height="28" rx="4" fill="#2ecc7120" stroke="#2ecc7150"/>
+          <text x="551" y="242" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9">P2-Leader (orders)</text>
+          <text x="551" y="294" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">log.dir: /data/kafka</text>
+
+          <!-- Replication arrows between brokers -->
+          <path d="M334 170 L343 170" stroke="#ff6b3560" stroke-width="1.5" stroke-dasharray="4,2"/>
+          <path d="M475 170 L484 170" stroke="#ff6b3560" stroke-width="1.5" stroke-dasharray="4,2"/>
+          <path d="M334 206 L343 206" stroke="#4a9eff60" stroke-width="1.5" stroke-dasharray="4,2"/>
+          <path d="M475 206 L484 206" stroke="#4a9eff60" stroke-width="1.5" stroke-dasharray="4,2"/>
+          <text x="338" y="162" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="7">repl</text>
+          <text x="479" y="162" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="7">repl</text>
+
+          <!-- Consumer offsets topic -->
+          <rect x="204" y="320" width="412" height="60" rx="6" fill="#1a1f2e" stroke="#22d3ee30"/>
+          <text x="410" y="342" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="9" font-weight="600">__consumer_offsets (Internal Topic)</text>
+          <text x="410" y="358" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">Stores consumer group committed offsets — replicated, fault-tolerant</text>
+          <text x="410" y="373" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">50 partitions by default · RF=3</text>
+
+          <!-- Schema Registry -->
+          <rect x="204" y="396" width="190" height="52" rx="6" fill="#1a1f2e" stroke="#f5a62330"/>
+          <text x="299" y="418" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="9" font-weight="600">Schema Registry</text>
+          <text x="299" y="434" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Avro / Protobuf / JSON Schema</text>
+          <text x="299" y="447" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">schema evolution & compatibility</text>
+
+          <!-- Kafka Connect -->
+          <rect x="406" y="396" width="200" height="52" rx="6" fill="#1a1f2e" stroke="#2ecc7130"/>
+          <text x="506" y="418" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9" font-weight="600">Kafka Connect</text>
+          <text x="506" y="434" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Source: DB, S3, REST APIs</text>
+          <text x="506" y="447" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Sink: HDFS, Elasticsearch, DB</text>
+
+          <!-- Kafka Streams note -->
+          <rect x="204" y="460" width="412" height="30" rx="6" fill="#1a1f2e" stroke="#22d3ee20"/>
+          <text x="410" y="479" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="9">Kafka Streams — runs in-process on consumer side | stateful processing, windowing, joins</text>
+
+          <!-- Producer arrows -->
+          <path d="M166 61 L188 155" stroke="#ff6b3570" stroke-width="1.5" marker-end="url(#arOr)"/>
+          <path d="M166 105 L188 155" stroke="#ff6b3570" stroke-width="1.5" marker-end="url(#arOr)"/>
+          <path d="M166 149 L188 206" stroke="#ff6b3570" stroke-width="1.5" marker-end="url(#arOr)"/>
+          <path d="M166 193 L188 242" stroke="#ff6b3570" stroke-width="1.5" marker-end="url(#arOr)"/>
+
+          <!-- Consumer arrows -->
+          <path d="M188 210 L166 321" stroke="#2ecc7160" stroke-width="1.5" marker-end="url(#arGr)"/>
+          <path d="M188 210 L166 365" stroke="#2ecc7160" stroke-width="1.5" marker-end="url(#arGr)"/>
+          <path d="M188 242 L166 409" stroke="#2ecc7160" stroke-width="1.5" marker-end="url(#arGr)"/>
+          <path d="M188 242 L166 453" stroke="#2ecc7160" stroke-width="1.5" marker-end="url(#arGr)"/>
+
+          <!-- External Monitoring zone -->
+          <rect x="650" y="10" width="160" height="490" rx="8" fill="#111318" stroke="#22d3ee20"/>
+          <text x="730" y="32" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="9" font-weight="600">MONITORING</text>
+          <rect x="662" y="44" width="136" height="36" rx="5" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="730" y="59" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="10">Prometheus</text>
+          <text x="730" y="73" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">JMX metrics scrape</text>
+          <rect x="662" y="92" width="136" height="36" rx="5" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="730" y="107" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="10">Grafana</text>
+          <text x="730" y="121" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">dashboards &amp; alerts</text>
+          <rect x="662" y="140" width="136" height="36" rx="5" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="730" y="155" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="10">Cruise Control</text>
+          <text x="730" y="169" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">auto-rebalancing</text>
+          <rect x="662" y="188" width="136" height="36" rx="5" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="730" y="203" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="10">Kafka UI / AKHQ</text>
+          <text x="730" y="217" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">topic management</text>
+          <rect x="662" y="240" width="136" height="50" rx="5" fill="#22d3ee10" stroke="#22d3ee30"/>
+          <text x="730" y="260" text-anchor="middle" fill="#e8eaf0" font-family="Outfit" font-size="10">Key Metrics</text>
+          <text x="730" y="275" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">consumer lag</text>
+          <text x="730" y="284" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">ISR count, bytes-in/out</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 5. STORAGE ══════════════════ -->
+  <div class="section" id="storage">
+    <div class="section-label"><span class="num">05</span><div class="bar"></div></div>
+    <h2>Storage Internals</h2>
+
+    <h3>// Log Segments</h3>
+    <p>
+      Each partition is stored on disk as a series of <strong>log segment files</strong>. A segment is a pair of files:
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; line-height:2.2; margin-bottom:16px;">
+      <li><code>.log</code> — the actual message data (binary, append-only)</li>
+      <li><code>.index</code> — sparse offset index (maps offset → byte position in .log file)</li>
+      <li><code>.timeindex</code> — maps timestamp → offset (for timestamp-based seeks)</li>
+    </ul>
+    <p>
+      The active segment is the one being written to. When it reaches the configured size (default: <code>log.segment.bytes=1GB</code>) or age (<code>log.roll.ms</code>), it is rolled — sealed and a new active segment starts. Sealed segments are immutable. Retention: Kafka deletes entire segment files (not individual records) when they exceed the retention limit — giving stable O(1) delete performance regardless of data size.
+    </p>
+
+    <pre>
+/data/kafka/orders-0/          ← Partition 0 directory
+├── 00000000000000000000.log   ← Segment starting at offset 0
+├── 00000000000000000000.index
+├── 00000000000000000000.timeindex
+├── 00000000000001234567.log   ← Next segment (offset 1234567)
+├── 00000000000001234567.index
+├── 00000000000001234567.timeindex
+└── 00000000000002468000.log   ← Active segment (being written)</pre>
+
+    <h3>// Record Format</h3>
+    <p>Each Kafka record in the log contains:</p>
+    <pre>
+RecordBatch {
+  baseOffset:          int64   // first offset in batch
+  batchLength:         int32
+  magic:               int8    // version (currently 2)
+  attributes:          int16   // compression type, timestamp type
+  lastOffsetDelta:     int32
+  baseTimestamp:       int64
+  maxTimestamp:        int64
+  producerId:          int64   // for idempotent/transactional producers
+  producerEpoch:       int16
+  baseSequence:        int32
+  records: [
+    Record {
+      length:           varint
+      attributes:       int8
+      timestampDelta:   varint
+      offsetDelta:      varint
+      key:              bytes
+      value:            bytes
+      headers: [Header { key: bytes, value: bytes }]
+    }
+  ]
+}</pre>
+
+    <h3>// Log Compaction</h3>
+    <p>
+      In addition to time/size-based retention, Kafka supports <strong>log compaction</strong> (<code>cleanup.policy=compact</code>). Instead of deleting old segments wholesale, compaction keeps only the <strong>latest value for each key</strong>, discarding earlier records with the same key. This enables Kafka to act as a compact key-value store — ideal for changelog topics in event sourcing. Compaction is done in the background by the Log Cleaner thread.
+    </p>
+
+    <div class="callout info">
+      <div class="callout-title">Log Compaction vs Retention</div>
+      <strong>delete</strong> (default): segments older than <code>log.retention.ms</code> are deleted wholesale.<br>
+      <strong>compact</strong>: only the latest record per key is retained, old versions are garbage-collected.<br>
+      <strong>compact,delete</strong>: both policies apply — compact first, then delete segments past retention.
+    </div>
+  </div>
+
+  <!-- ══════════════════ 6. WHY FAST ══════════════════ -->
+  <div class="section" id="fast">
+    <div class="section-label"><span class="num">06</span><div class="bar"></div></div>
+    <h2>Why Kafka is So Fast</h2>
+    <p>
+      Kafka's performance is not magic — it is the result of deliberate, OS-level engineering decisions. Here are the five pillars:
+    </p>
+
+    <h3>// 1. Sequential I/O (Append-Only Writes)</h3>
+    <p>
+      Kafka stores all messages in an <strong>append-only log</strong>. Every write is a sequential disk append to the end of the active segment file. Sequential disk writes are dramatically faster than random I/O because the disk head moves in one direction — HDDs can achieve ~600 MB/s sequential vs ~100 MB/s random. SSDs too benefit significantly from sequential access patterns, plus kernel read-ahead prefetching kicks in.
+    </p>
+
+    <h3>// 2. OS Page Cache (No JVM Heap for Messages)</h3>
+    <p>
+      Kafka intentionally does NOT cache messages in JVM heap memory. Instead, it relies entirely on the <strong>Linux OS Page Cache</strong> — a kernel-level buffer that automatically caches recently read/written disk pages in RAM.
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; line-height:2.2; margin-bottom:16px;">
+      <li>Warm (recently written) data is served directly from RAM — no disk I/O at all.</li>
+      <li>Zero GC pressure on the JVM: no "stop-the-world" pauses for message data.</li>
+      <li>OS manages cache eviction — far more efficient than JVM garbage collection.</li>
+      <li><strong>Recommended:</strong> Set JVM heap to 6–10 GB on a 64 GB server; leave the rest to the OS Page Cache.</li>
+    </ul>
+
+    <h3>// 3. Zero-Copy Data Transfer (sendfile syscall)</h3>
+    <p>
+      When a consumer reads data from a Kafka broker, without zero-copy the data would be copied 4 times:
+    </p>
+
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">Traditional vs Zero-Copy Data Transfer</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="760" height="320" viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg">
+          <!-- Traditional side -->
+          <text x="180" y="22" text-anchor="middle" fill="#ef4444" font-family="IBM Plex Mono" font-size="11" font-weight="600">WITHOUT Zero-Copy (4 copies)</text>
+
+          <rect x="40" y="38" width="280" height="30" rx="5" fill="#ef444410" stroke="#ef444440"/>
+          <text x="180" y="58" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">① Disk → Page Cache (DMA copy)</text>
+
+          <path d="M180 70 L180 88" stroke="#ef444460" stroke-width="2" marker-end="url(#arR)"/>
+          <defs><marker id="arR" markerWidth="7" markerHeight="7" refX="4" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#ef4444"/></marker></defs>
+
+          <rect x="40" y="90" width="280" height="30" rx="5" fill="#ef444410" stroke="#ef444440"/>
+          <text x="180" y="110" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">② Page Cache → App Buffer (CPU copy)</text>
+
+          <path d="M180 122 L180 140" stroke="#ef444460" stroke-width="2" marker-end="url(#arR)"/>
+
+          <rect x="40" y="142" width="280" height="30" rx="5" fill="#ef444410" stroke="#ef444440"/>
+          <text x="180" y="162" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">③ App Buffer → Socket Buffer (CPU copy)</text>
+
+          <path d="M180 174 L180 192" stroke="#ef444460" stroke-width="2" marker-end="url(#arR)"/>
+
+          <rect x="40" y="194" width="280" height="30" rx="5" fill="#ef444410" stroke="#ef444440"/>
+          <text x="180" y="214" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">④ Socket Buffer → NIC (DMA copy)</text>
+
+          <rect x="80" y="240" width="200" height="26" rx="5" fill="#ef444420"/>
+          <text x="180" y="258" text-anchor="middle" fill="#ef4444" font-family="IBM Plex Mono" font-size="10" font-weight="600">4 copies · 2 syscalls · ~2× CPU</text>
+
+          <!-- Divider -->
+          <line x1="370" y1="20" x2="370" y2="290" stroke="#2a3445" stroke-dasharray="6,4"/>
+          <text x="370" y="310" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="10">vs</text>
+
+          <!-- Zero-copy side -->
+          <text x="560" y="22" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="11" font-weight="600">WITH Zero-Copy (2 copies)</text>
+
+          <rect x="420" y="38" width="280" height="30" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="560" y="58" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">① Disk → Page Cache (DMA copy)</text>
+
+          <path d="M560 70 L560 88" stroke="#2ecc7160" stroke-width="2" marker-end="url(#arGr2)"/>
+          <defs><marker id="arGr2" markerWidth="7" markerHeight="7" refX="4" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker></defs>
+
+          <rect x="420" y="90" width="280" height="30" rx="5" fill="#2ecc7110" stroke="#2ecc7140"/>
+          <text x="560" y="110" text-anchor="middle" fill="#e8eaf0" font-family="IBM Plex Mono" font-size="10">② sendfile(): Page Cache → NIC (DMA)</text>
+
+          <rect x="450" y="140" width="220" height="26" rx="5" fill="#2ecc7120"/>
+          <text x="560" y="158" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="10" font-weight="600">2 copies · 1 syscall · ~½ CPU</text>
+
+          <rect x="420" y="180" width="280" height="50" rx="5" fill="#2ecc7108" stroke="#2ecc7130"/>
+          <text x="560" y="200" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">Java: FileChannel.transferTo()</text>
+          <text x="560" y="216" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">invokes sendfile() system call</text>
+          <text x="560" y="228" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="9">Linux scatter-gather DMA</text>
+
+          <rect x="420" y="245" width="280" height="26" rx="5" fill="#f5a62310" stroke="#f5a62330"/>
+          <text x="560" y="263" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="9">⚠️ SSL disables zero-copy (requires decrypt/encrypt)</text>
+        </svg>
+      </div>
+    </div>
+
+    <h3>// 4. Batching</h3>
+    <p>
+      Small I/O operations are the enemy of throughput. Kafka groups multiple records into a <strong>RecordBatch</strong> before sending them over the network or writing to disk. Key producer configs:
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Config</th><th>Default</th><th>Effect</th></tr></thead>
+        <tbody>
+          <tr><td><code>batch.size</code></td><td>16,384 bytes (16KB)</td><td>Max size of a batch per partition. Larger = better throughput.</td></tr>
+          <tr><td><code>linger.ms</code></td><td>0 ms</td><td>Time to wait for more records before sending. Set to 5-20ms for throughput.</td></tr>
+          <tr><td><code>compression.type</code></td><td>none</td><td>gzip / snappy / lz4 / zstd. lz4 best for throughput, zstd best ratio.</td></tr>
+          <tr><td><code>max.request.size</code></td><td>1 MB</td><td>Max size of a ProduceRequest to the broker.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Batching turns a burst of random small writes into large sequential writes — orders of magnitude faster.</p>
+
+    <h3>// 5. Standardized Binary Protocol (No Byte-Copying)</h3>
+    <p>
+      Kafka uses the <strong>same binary format</strong> for the producer, broker storage, and consumer. When a producer sends a batch, the broker writes those exact bytes to disk without deserializing and re-serializing. When a consumer reads, those exact bytes are transferred directly — no format conversion, no extra copies.
+    </p>
+  </div>
+
+  <!-- ══════════════════ 7. SCALABILITY ══════════════════ -->
+  <div class="section" id="scalable">
+    <div class="section-label"><span class="num">07</span><div class="bar"></div></div>
+    <h2>How Kafka Scales</h2>
+
+    <h3>// Horizontal Scaling via Partitioning</h3>
+    <p>
+      The partition is Kafka's unit of parallelism. More partitions = more parallelism = more throughput. You can scale a topic by increasing its partition count. Each partition can be independently assigned to a different broker, spreading load across the cluster.
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; line-height:2.2; margin-bottom:16px;">
+      <li><strong>Write scaling:</strong> Producers write to multiple partitions in parallel (different leaders on different brokers).</li>
+      <li><strong>Read scaling:</strong> Consumer group members read different partitions in parallel. Max parallelism = number of partitions.</li>
+      <li><strong>Storage scaling:</strong> Add brokers → use partition reassignment to spread data across new brokers.</li>
+    </ul>
+
+    <div class="callout warning">
+      <div class="callout-title">Partition Count Tradeoffs</div>
+      More partitions = more throughput, but: (1) More open file descriptors and memory per broker. (2) Leader election takes longer during failures. (3) End-to-end latency increases slightly (more overhead). (4) You cannot reduce partition count after creation (only increase). Rule of thumb: start with <code>partitions = target_throughput_mb / throughput_per_partition_mb</code>.
+    </div>
+
+    <h3>// Consumer Group Scaling</h3>
+    <p>
+      Adding more consumers to a group increases read throughput — up to the number of partitions. If you have 12 partitions and 6 consumers, each consumer reads 2 partitions. Add 6 more consumers → each reads 1 partition. Adding a 13th consumer gives you one idle consumer (partitions are the ceiling).
+    </p>
+
+    <h3>// Broker Scaling</h3>
+    <p>
+      Add a new broker → trigger a partition rebalance (manually via <code>kafka-reassign-partitions.sh</code> or automatically via Cruise Control). Kafka distributes partition leaders across brokers for load balance. Kafka can also leverage <strong>rack-awareness</strong> to spread replicas across availability zones, preventing correlated failures.
+    </p>
+
+    <h3>// KRaft Metadata Scalability</h3>
+    <p>
+      With ZooKeeper, a Kafka cluster was limited to roughly 200,000 partitions due to ZooKeeper's metadata bottleneck. <strong>KRaft removes this limit</strong> — the Raft-based metadata log can handle millions of partitions, unlocking next-generation cluster sizes.
+    </p>
+  </div>
+
+  <!-- ══════════════════ 8. REPLICATION ══════════════════ -->
+  <div class="section" id="replication">
+    <div class="section-label"><span class="num">08</span><div class="bar"></div></div>
+    <h2>Replication & Fault Tolerance</h2>
+
+    <h3>// Replication Factor & ISR</h3>
+    <p>
+      Each partition has a configurable <strong>Replication Factor (RF)</strong>. With RF=3, there is 1 leader replica and 2 follower replicas on different brokers. All writes go to the leader; followers fetch records from the leader continuously (like regular consumers) and replicate them locally.
+    </p>
+    <p>
+      The <strong>In-Sync Replica (ISR)</strong> set is the subset of replicas that are considered "caught up" with the leader. A replica must satisfy two conditions to stay in the ISR:
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; line-height:2.2; margin-bottom:16px;">
+      <li>It must have sent a fetch request within <code>replica.lag.time.max.ms</code> (default: 30 seconds).</li>
+      <li>It must have fetched up to the leader's current log end offset within that time window.</li>
+    </ul>
+
+    <h3>// High Watermark & Committed Messages</h3>
+    <p>
+      A message is considered <strong>committed</strong> only when <em>all replicas in the ISR</em> have written it to their local logs. The <strong>High Watermark (HW)</strong> is the offset of the latest committed message. Consumers only see messages up to the High Watermark — they never see uncommitted data.
+    </p>
+
+    <!-- REPLICATION DIAGRAM -->
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">Partition Replication & High Watermark</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="760" height="280" viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg">
+          <!-- Producer -->
+          <rect x="10" y="100" width="90" height="40" rx="6" fill="#ff6b3515" stroke="#ff6b3545"/>
+          <text x="55" y="125" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="10">Producer</text>
+          <path d="M102 120 L128 120" stroke="#ff6b35" stroke-width="2" marker-end="url(#arOr2)"/>
+          <text x="115" y="112" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="8">write</text>
+          <defs><marker id="arOr2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#ff6b35"/></marker></defs>
+
+          <!-- Leader -->
+          <rect x="130" y="30" width="160" height="200" rx="8" fill="#131820" stroke="#ff6b3550"/>
+          <text x="210" y="52" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="10" font-weight="600">LEADER (Broker 1)</text>
+          <text x="210" y="68" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Partition 0</text>
+          <g transform="translate(143,78)">
+            <rect width="32" height="22" rx="3" fill="#ff6b3520"/><text x="16" y="15" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">0</text>
+            <rect x="36" width="32" height="22" rx="3" fill="#ff6b3520"/><text x="52" y="15" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">1</text>
+            <rect x="72" width="32" height="22" rx="3" fill="#ff6b3520"/><text x="88" y="15" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">2</text>
+            <rect x="108" width="32" height="22" rx="3" fill="#ff6b3520"/><text x="124" y="15" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">3</text>
+          </g>
+          <text x="210" y="122" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">LEO = 4  (Log End Offset)</text>
+          <text x="210" y="138" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">HW = 3   (High Watermark)</text>
+          <line x1="143" y1="130" x2="282" y2="130" stroke="#4a9eff40" stroke-dasharray="4,2"/>
+          <text x="210" y="158" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">← consumers see up to HW</text>
+
+          <text x="210" y="178" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">ISR = {Broker1, Broker2, Broker3}</text>
+          <text x="210" y="194" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="8">acks=all: wait for all ISR</text>
+          <text x="210" y="210" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="8">min.insync.replicas=2</text>
+
+          <!-- Follower 1 -->
+          <rect x="340" y="30" width="160" height="130" rx="8" fill="#131820" stroke="#4a9eff40"/>
+          <text x="420" y="52" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="10" font-weight="600">FOLLOWER (Broker 2)</text>
+          <text x="420" y="68" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Partition 0 replica</text>
+          <g transform="translate(352,78)">
+            <rect width="32" height="22" rx="3" fill="#4a9eff20"/><text x="16" y="15" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">0</text>
+            <rect x="36" width="32" height="22" rx="3" fill="#4a9eff20"/><text x="52" y="15" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">1</text>
+            <rect x="72" width="32" height="22" rx="3" fill="#4a9eff20"/><text x="88" y="15" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">2</text>
+            <rect x="108" width="32" height="22" rx="3" fill="#4a9eff20"/><text x="124" y="15" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">3</text>
+          </g>
+          <text x="420" y="122" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">LEO = 4 (in-sync ✓)</text>
+          <text x="420" y="140" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">fetch request → leader</text>
+
+          <!-- Follower 2 -->
+          <rect x="340" y="175" width="160" height="110" rx="8" fill="#131820" stroke="#2ecc7130"/>
+          <text x="420" y="197" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="10" font-weight="600">FOLLOWER (Broker 3)</text>
+          <text x="420" y="213" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Partition 0 replica</text>
+          <g transform="translate(352,220)">
+            <rect width="32" height="22" rx="3" fill="#2ecc7120"/><text x="16" y="15" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">0</text>
+            <rect x="36" width="32" height="22" rx="3" fill="#2ecc7120"/><text x="52" y="15" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">1</text>
+            <rect x="72" width="32" height="22" rx="3" fill="#2ecc7120"/><text x="88" y="15" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">2</text>
+          </g>
+          <text x="420" y="264" text-anchor="middle" fill="#ef4444" font-family="IBM Plex Mono" font-size="8">LEO = 3 (lagging, still ISR)</text>
+
+          <!-- Arrows: fetch -->
+          <path d="M340 90 L292 110" stroke="#4a9eff50" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arBl2)"/>
+          <path d="M340 220 L292 160" stroke="#2ecc7150" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arGr3)"/>
+          <text x="316" y="92" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="8">fetch</text>
+          <text x="316" y="196" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">fetch</text>
+          <defs>
+            <marker id="arBl2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#4a9eff"/></marker>
+            <marker id="arGr3" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker>
+          </defs>
+
+          <!-- Consumer -->
+          <rect x="560" y="100" width="110" height="40" rx="6" fill="#2ecc7115" stroke="#2ecc7145"/>
+          <text x="615" y="125" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="10">Consumer</text>
+          <path d="M500 120 L558 120" stroke="#2ecc71" stroke-width="2" marker-end="url(#arGr4)"/>
+          <text x="530" y="112" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">read ≤ HW</text>
+          <defs><marker id="arGr4" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker></defs>
+
+          <!-- Leader epoch label -->
+          <rect x="560" y="155" width="190" height="60" rx="6" fill="#f5a62310" stroke="#f5a62330"/>
+          <text x="655" y="175" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="9" font-weight="600">Leader Epoch</text>
+          <text x="655" y="191" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Monotonically increasing #</text>
+          <text x="655" y="207" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">increments on every leader change</text>
+        </svg>
+      </div>
+    </div>
+
+    <h3>// Producer Acknowledgment Modes</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>acks value</th><th>Behavior</th><th>Durability</th><th>Latency</th></tr></thead>
+        <tbody>
+          <tr><td><code>acks=0</code></td><td>Fire and forget — no ack waited</td><td>❌ Can lose data</td><td>Fastest</td></tr>
+          <tr><td><code>acks=1</code></td><td>Leader acks after writing to its local log</td><td>⚠️ Can lose if leader dies before replication</td><td>Fast</td></tr>
+          <tr><td><code>acks=all (-1)</code></td><td>All ISR must ack. Combined with min.insync.replicas=2</td><td>✅ Strongest guarantee</td><td>Slowest</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>// Leader Election</h3>
+    <p>When a partition leader fails, the KRaft controller elects a new leader using the following priority order (Kafka 4.1+):</p>
+    <ol style="color:#c8cdd8; padding-left:28px; line-height:2.2; margin-bottom:16px;">
+      <li>First preference: Any broker in the <strong>ISR</strong> (guaranteed to have all committed data).</li>
+      <li>Second: Any broker in the <strong>ELR (Eligible Leader Replicas)</strong> — replicas that were fully in sync before the ISR shrunk below min.insync.replicas.</li>
+      <li>Last resort: The last known leader (if unfenced) — only if all ISR and ELR are unavailable.</li>
+    </ol>
+    <p>
+      <strong>unclean.leader.election.enable=false</strong> (default since 0.11) prevents out-of-sync replicas from becoming leader, preserving data consistency at the cost of availability.
+    </p>
+  </div>
+
+  <!-- ══════════════════ 9. E2E FLOW ══════════════════ -->
+  <div class="section" id="e2e">
+    <div class="section-label"><span class="num">09</span><div class="bar"></div></div>
+    <h2>End-to-End Message Flow</h2>
+    <p>Let's trace a single event — a user placing an order — from producer to consumer:</p>
+
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-content">
+          <div class="step-title">Producer: Serialize & Partition</div>
+          <div class="step-desc">The Order Service creates an event <code>{"orderId": "X123", "userId": "U42", ...}</code>. The producer serializes it (e.g., Avro with Schema Registry). The partitioner computes <code>hash("U42") % 3 = 1</code> → this message goes to <strong>Partition 1</strong> of topic <code>orders</code>. All events for userId U42 will always go to Partition 1, preserving per-user ordering.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-content">
+          <div class="step-title">Producer: Batch Accumulation</div>
+          <div class="step-desc">The record is added to an in-memory <strong>RecordAccumulator</strong> buffer (per-partition deque of batches). If <code>linger.ms=10</code>, the sender waits up to 10ms to fill the batch. When batch.size is reached or linger.ms expires, the batch is sent. The Sender thread compresses the batch (e.g., LZ4) before sending.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-content">
+          <div class="step-title">Producer: Metadata Lookup</div>
+          <div class="step-desc">The producer contacts any broker to fetch <strong>cluster metadata</strong> — it learns that Partition 1's leader is Broker 2. Metadata is cached and refreshed on changes (e.g., <code>metadata.max.age.ms</code>). The producer connects directly to Broker 2 (partition leader). No proxy or router in between.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-content">
+          <div class="step-title">Broker: Write to Log Segment</div>
+          <div class="step-desc">Broker 2 (leader for P1) receives the ProduceRequest. It writes the batch sequentially to the active <code>.log</code> segment file on disk via a <strong>sequential write</strong> — the OS Page Cache absorbs this write in memory first. The broker assigns the next available offset (e.g., offset 5) and updates the in-memory Log End Offset (LEO).</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">5</div>
+        <div class="step-content">
+          <div class="step-title">Replication: Followers Fetch</div>
+          <div class="step-desc">Broker 1 and Broker 3 (followers for P1) continuously send <strong>FetchRequests</strong> to the leader. The leader responds with new records. Each follower appends these to its own log and advances its LEO. The leader tracks the fetch offsets of all ISR members.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">6</div>
+        <div class="step-content">
+          <div class="step-title">Commit: High Watermark Advance</div>
+          <div class="step-desc">Once the leader sees that ALL ISR members have fetched up to offset 5, it advances the <strong>High Watermark (HW) to 5</strong>. This signals the message is committed. The HW is piggy-backed in the next FetchResponse to followers so they advance their own HW.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">7</div>
+        <div class="step-content">
+          <div class="step-title">Producer: ACK</div>
+          <div class="step-desc">With <code>acks=all</code>, the leader sends the ProduceResponse back to the producer only after the HW advances. The producer receives offset 5 as confirmation. The event is now durably stored and replicated.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">8</div>
+        <div class="step-content">
+          <div class="step-title">Consumer: Poll & Fetch</div>
+          <div class="step-desc">The Notification Service consumer (in group <code>notification-group</code>) calls <code>consumer.poll()</code>. Since P1's consumer in this group reads from Broker 2, it sends a FetchRequest with its current committed offset (e.g., 3). The broker returns records 3–5 (up to HW). The consumer processes them.</div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">9</div>
+        <div class="step-content">
+          <div class="step-title">Consumer: Offset Commit</div>
+          <div class="step-desc">After processing, the consumer commits offset 6 (next to read) to the internal topic <code>__consumer_offsets</code>. This can be auto-committed (<code>enable.auto.commit=true</code>) or manual (for exactly-once semantics). On restart, the consumer resumes from offset 6.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- E2E FLOW DIAGRAM -->
+    <div class="diagram-wrap">
+      <div class="diagram-header">
+        <div class="dots"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="label">End-to-End Message Flow — Sequence Diagram</span>
+      </div>
+      <div class="diagram-body">
+        <svg width="760" height="400" viewBox="0 0 760 400" xmlns="http://www.w3.org/2000/svg">
+          <!-- Lifelines -->
+          <text x="60" y="25" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="9" font-weight="600">Producer</text>
+          <line x1="60" y1="30" x2="60" y2="400" stroke="#ff6b3530" stroke-width="1.5" stroke-dasharray="5,3"/>
+
+          <text x="200" y="25" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="9" font-weight="600">Leader</text>
+          <text x="200" y="38" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">(Broker 2, P1)</text>
+          <line x1="200" y1="43" x2="200" y2="400" stroke="#4a9eff30" stroke-width="1.5" stroke-dasharray="5,3"/>
+
+          <text x="360" y="25" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="9" font-weight="600">Follower</text>
+          <text x="360" y="38" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">(Broker 1 + 3)</text>
+          <line x1="360" y1="43" x2="360" y2="400" stroke="#a78bfa30" stroke-width="1.5" stroke-dasharray="5,3"/>
+
+          <text x="540" y="25" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="9" font-weight="600">KRaft</text>
+          <text x="540" y="38" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">Controller</text>
+          <line x1="540" y1="43" x2="540" y2="400" stroke="#22d3ee30" stroke-width="1.5" stroke-dasharray="5,3"/>
+
+          <text x="680" y="25" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="9" font-weight="600">Consumer</text>
+          <line x1="680" y1="30" x2="680" y2="400" stroke="#2ecc7130" stroke-width="1.5" stroke-dasharray="5,3"/>
+
+          <!-- Steps -->
+          <!-- 1: metadata -->
+          <path d="M62 60 L538 60" stroke="#22d3ee70" stroke-width="1.5" marker-end="url(#arCy)"/>
+          <text x="300" y="56" text-anchor="middle" fill="#22d3ee" font-family="IBM Plex Mono" font-size="8">1. Metadata Request (which broker is P1 leader?)</text>
+          <defs><marker id="arCy" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#22d3ee"/></marker></defs>
+          <path d="M538 74 L62 74" stroke="#22d3ee50" stroke-width="1.5" marker-end="url(#arCy2)" stroke-dasharray="4,2"/>
+          <text x="300" y="70" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">1. Metadata Response (P1 leader = Broker 2)</text>
+          <defs><marker id="arCy2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#22d3ee"/></marker></defs>
+
+          <!-- 2: ProduceRequest -->
+          <path d="M62 100 L198 100" stroke="#ff6b3580" stroke-width="2" marker-end="url(#arOr3)"/>
+          <text x="130" y="96" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">2. ProduceRequest [batch, acks=all]</text>
+          <defs><marker id="arOr3" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#ff6b35"/></marker></defs>
+
+          <!-- 3: Disk write -->
+          <rect x="185" y="108" width="30" height="14" rx="3" fill="#4a9eff20"/>
+          <text x="200" y="119" text-anchor="middle" fill="#4a9eff" font-family="IBM Plex Mono" font-size="7">write</text>
+          <text x="200" y="133" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="7">3. Append to log (sequential I/O)</text>
+
+          <!-- 4: Follower fetch -->
+          <path d="M358 148 L202 148" stroke="#a78bfa70" stroke-width="1.5" marker-end="url(#arPu)"/>
+          <text x="280" y="144" text-anchor="middle" fill="#a78bfa" font-family="IBM Plex Mono" font-size="8">4. FetchRequest (offset=5)</text>
+          <defs><marker id="arPu" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#a78bfa"/></marker></defs>
+          <path d="M202 162 L358 162" stroke="#a78bfa50" stroke-width="1.5" marker-end="url(#arPu2)" stroke-dasharray="4,2"/>
+          <text x="280" y="158" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">4. FetchResponse [records + HW]</text>
+          <defs><marker id="arPu2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#a78bfa"/></marker></defs>
+
+          <!-- 5: HW advance -->
+          <text x="200" y="192" text-anchor="middle" fill="#f5a623" font-family="IBM Plex Mono" font-size="8">5. All ISR fetched → advance HW to 5</text>
+
+          <!-- 6: ACK to producer -->
+          <path d="M198 210 L62 210" stroke="#ff6b3560" stroke-width="2" marker-end="url(#arOr4)" stroke-dasharray="4,2"/>
+          <text x="130" y="206" text-anchor="middle" fill="#ff6b35" font-family="IBM Plex Mono" font-size="8">6. ProduceResponse (offset=5, ACK)</text>
+          <defs><marker id="arOr4" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#ff6b35"/></marker></defs>
+
+          <!-- 7: Consumer poll -->
+          <path d="M678 248 L202 248" stroke="#2ecc7170" stroke-width="1.5" marker-end="url(#arGr5)"/>
+          <text x="440" y="244" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="8">7. FetchRequest (offset=3, group=notification)</text>
+          <defs><marker id="arGr5" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker></defs>
+          <path d="M202 262 L678 262" stroke="#2ecc7150" stroke-width="1.5" marker-end="url(#arGr6)" stroke-dasharray="4,2"/>
+          <text x="440" y="258" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">7. FetchResponse [records 3-5] (zero-copy: sendfile())</text>
+          <defs><marker id="arGr6" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker></defs>
+
+          <!-- 8: consumer processes -->
+          <rect x="665" y="270" width="30" height="14" rx="3" fill="#2ecc7120"/>
+          <text x="680" y="281" text-anchor="middle" fill="#2ecc71" font-family="IBM Plex Mono" font-size="7">process</text>
+
+          <!-- 9: offset commit -->
+          <path d="M678 300 L202 300" stroke="#2ecc7150" stroke-width="1.5" marker-end="url(#arGr7)" stroke-dasharray="4,2"/>
+          <text x="440" y="296" text-anchor="middle" fill="#6b7a94" font-family="IBM Plex Mono" font-size="8">8. OffsetCommitRequest (offset=6 → __consumer_offsets)</text>
+          <defs><marker id="arGr7" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#2ecc71"/></marker></defs>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 10. INFRA ══════════════════ -->
+  <div class="section" id="infra">
+    <div class="section-label"><span class="num">10</span><div class="bar"></div></div>
+    <h2>Infrastructure Design</h2>
+
+    <h3>// Typical Production Cluster (Large Scale)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Component</th><th>Specs</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Broker Nodes</td><td>32+ vCPU, 128 GB RAM, 12× 4TB NVMe RAID</td><td>Page cache lives in RAM; NVMe for sequential writes</td></tr>
+          <tr><td>JVM Heap</td><td>6–10 GB per broker</td><td>Leave the rest (80%+) to OS Page Cache</td></tr>
+          <tr><td>Network</td><td>25 GbE (NIC bonded)</td><td>Network is often the bottleneck, not disk</td></tr>
+          <tr><td>OS</td><td>Linux (RHEL / Ubuntu)</td><td>sendfile() zero-copy + mmap support</td></tr>
+          <tr><td>File System</td><td>XFS or ext4</td><td>XFS preferred: better performance for many large files</td></tr>
+          <tr><td>Replication Factor</td><td>3 (minimum for production)</td><td>Tolerate 1 broker failure without data loss</td></tr>
+          <tr><td>min.insync.replicas</td><td>2</td><td>Combined with acks=all for strong durability</td></tr>
+          <tr><td>KRaft Controllers</td><td>3 or 5 dedicated nodes</td><td>Raft quorum: tolerate 1 or 2 controller failures</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>// Deployment Topology</h3>
+    <div class="tags">
+      <span class="tag orange">Kubernetes (Strimzi Operator)</span>
+      <span class="tag blue">AWS MSK / Confluent Cloud</span>
+      <span class="tag green">On-Prem Bare Metal</span>
+      <span class="tag purple">Multi-AZ rack-aware</span>
+      <span class="tag cyan">Docker + StatefulSets</span>
+      <span class="tag gold">MirrorMaker2 (Geo-replication)</span>
+    </div>
+
+    <h3>// Key Kafka Configurations to Know</h3>
+    <pre>
+# Broker
+num.network.threads=8            # I/O threads for network requests
+num.io.threads=16                # Disk I/O threads
+log.dirs=/data/kafka             # Comma-separated: each dir = different disk
+log.retention.hours=168          # 7 days retention
+log.segment.bytes=1073741824     # 1 GB per segment file
+replica.lag.time.max.ms=30000    # ISR timeout
+unclean.leader.election.enable=false
+min.insync.replicas=2
+default.replication.factor=3
+
+# Producer
+acks=all
+enable.idempotence=true          # Exactly-once within a session
+batch.size=65536                 # 64KB (larger = better throughput)
+linger.ms=10                     # Buffer for 10ms to fill batches
+compression.type=lz4
+retries=2147483647               # Retry forever (idempotence handles dedup)
+
+# Consumer
+enable.auto.commit=false         # Manual control for exactly-once
+max.poll.records=500
+fetch.min.bytes=1                # Wait for this many bytes before returning
+fetch.max.wait.ms=500</pre>
+
+    <h3>// Exactly-Once Semantics (EOS)</h3>
+    <p>
+      Kafka supports exactly-once semantics via two mechanisms working together:
+    </p>
+    <ul style="color:#c8cdd8; padding-left:24px; line-height:2.2; margin-bottom:16px;">
+      <li><strong>Idempotent Producer</strong> (<code>enable.idempotence=true</code>): Each producer gets a unique Producer ID (PID). Each message batch gets a sequence number. The broker deduplicates retried batches using (PID, partition, sequenceNumber).</li>
+      <li><strong>Kafka Transactions</strong>: Atomic writes across multiple partitions and topics. The TransactionCoordinator uses a two-phase commit (beginTransaction → produce → commitTransaction). Combined with <code>read_committed</code> consumer isolation, consumers only see committed transaction data.</li>
+    </ul>
+  </div>
+
+  <!-- ══════════════════ 11. INTERVIEW Q&A ══════════════════ -->
+  <div class="section" id="interview">
+    <div class="section-label"><span class="num">11</span><div class="bar"></div></div>
+    <h2>Google / FAANG Interview Q&A</h2>
+    <p>These are the most common Kafka system design and internals questions asked at top-tier companies:</p>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q1</span><span class="qa-q-text">Design a messaging system like Kafka. What are the core design decisions?</span></div>
+      <div class="qa-a">
+        <p><strong>Core decisions:</strong> (1) <em>Pull vs Push:</em> Kafka uses a pull-based consumer model — consumers request data at their own pace, avoiding broker complexity in tracking consumer capacity. (2) <em>Log as storage:</em> append-only log gives O(1) writes, immutability, and replay capability. (3) <em>Partition as unit of parallelism:</em> enables horizontal scaling of both producers and consumers. (4) <em>OS Page Cache over JVM heap:</em> avoids GC pressure; the OS is better at managing cache. (5) <em>Zero-copy via sendfile():</em> eliminates redundant CPU copies between kernel and userspace. (6) <em>Batch + compress:</em> turns many small random writes into fewer large sequential ones. (7) <em>ISR-based replication:</em> tolerates f failures with f+1 replicas without majority vote overhead.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q2</span><span class="qa-q-text">How does Kafka guarantee message ordering?</span></div>
+      <div class="qa-a">
+        <p>Kafka guarantees <strong>strict ordering within a single partition</strong> — messages are appended with monotonically increasing offsets and delivered in that exact order. There is NO ordering guarantee across partitions. To ensure ordered processing of related events (e.g., all events for a specific user), use a consistent partition key (e.g., userId) — hash-based partitioning ensures all events with the same key always go to the same partition. For global ordering across all events, you'd need a single partition (which kills throughput and scalability).</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q3</span><span class="qa-q-text">What happens when a Kafka broker fails?</span></div>
+      <div class="qa-a">
+        <p>When a broker fails: (1) The KRaft controller detects the failure (via missed heartbeats). (2) For each partition where the failed broker was the <strong>leader</strong>, the controller elects a new leader from the ISR. (3) Producers retry their requests (they get a NotLeaderForPartitionException and refresh metadata). (4) Consumers reconnect to the new leader. (5) If the failed broker was a controller, the Raft quorum elects a new active controller. Recovery time is typically a few seconds. Data is not lost as long as the failed partition has at least one ISR replica. If the failed broker was a follower only, no leader election needed — writes continue without interruption.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q4</span><span class="qa-q-text">What is the difference between at-least-once, at-most-once, and exactly-once in Kafka?</span></div>
+      <div class="qa-a">
+        <p><strong>At-most-once:</strong> <code>acks=0</code> + no retries. Messages may be lost (fire-and-forget). <strong>At-least-once (default):</strong> <code>acks=1 or all</code> + retries enabled. Messages are never lost but may be duplicated (producer retry after a network error could re-send a committed message). <strong>Exactly-once:</strong> requires (a) <em>idempotent producer</em> (<code>enable.idempotence=true</code>) to deduplicate retries using PID+sequence, AND (b) <em>Kafka Transactions</em> (<code>transactional.id</code>) for atomic multi-partition writes, AND (c) consumer with <code>isolation.level=read_committed</code> to skip uncommitted/aborted transaction data.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q5</span><span class="qa-q-text">What is consumer lag and how do you handle it?</span></div>
+      <div class="qa-a">
+        <p><strong>Consumer lag</strong> = (latest offset in partition) - (consumer's committed offset). It represents unprocessed messages. Causes: (1) Consumer too slow. (2) Sudden spike in producer throughput. (3) Consumer crash or rebalance. <strong>Solutions:</strong> (a) Increase consumer group size up to the number of partitions. (b) Increase partition count (then scale consumers). (c) Optimize consumer processing (batch processing, async handling). (d) Vertical scaling of consumer instances. (e) Use <code>max.poll.records</code> tuning. Monitor lag via JMX metric <code>kafka.consumer:type=consumer-fetch-manager-metrics,client-id=*,attribute=records-lag-max</code> or tools like Burrow, AKHQ, or Prometheus + Grafana.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q6</span><span class="qa-q-text">How does Kafka handle back-pressure?</span></div>
+      <div class="qa-a">
+        <p>Kafka uses a <strong>pull-based consumer model</strong>, which is inherently back-pressure friendly. The consumer controls how much data to fetch (<code>max.poll.records</code>, <code>fetch.max.bytes</code>) and when to fetch. If a consumer is overwhelmed, it simply polls less frequently — the broker doesn't push. Data is retained on the broker according to retention policy, so a slow consumer won't cause data loss (until the retention window expires). On the producer side, if the broker is slow (under load), the producer will block when its <code>buffer.memory</code> (default 32MB) fills up, providing natural back-pressure to the calling application.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q7</span><span class="qa-q-text">How do you choose the number of partitions for a topic?</span></div>
+      <div class="qa-a">
+        <p>Consider: (1) <strong>Target throughput:</strong> <code>partitions = max(producer_throughput, consumer_throughput) / single_partition_throughput</code>. A single partition typically handles 10–50 MB/s depending on hardware. (2) <strong>Consumer parallelism ceiling:</strong> partitions = max desired consumer instances in a group. (3) <strong>Don't over-partition:</strong> each partition = open file descriptor on broker + memory overhead (500 bytes/partition/broker). (4) A commonly cited starting formula: <code>partitions = max(T/P_producer, T/P_consumer)</code> where T=target MB/s, P=per-partition throughput. (5) You can always increase partitions later, but you CANNOT decrease them. Key ordering is broken when you add partitions.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q8</span><span class="qa-q-text">What is the High Watermark (HW) and why does it matter?</span></div>
+      <div class="qa-a">
+        <p>The <strong>High Watermark (HW)</strong> is the offset of the last message that has been fully replicated to <em>all in-sync replicas (ISR)</em>. Consumers can only read up to the HW — they never see uncommitted data. This prevents a consumer from reading a message that might be rolled back if the leader fails before it was replicated. The distinction between LEO (Log End Offset — what the leader has written) and HW (what's been replicated to all ISR) is critical: it creates a short window where data is on the leader but not yet "committed." The HW advances asynchronously as followers send FetchRequests with their current LEO, informing the leader.</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q9</span><span class="qa-q-text">How does a consumer group rebalance work? What are the types?</span></div>
+      <div class="qa-a">
+        <p>A rebalance redistributes partitions among consumers in a group. Triggered by: consumer joining, consumer leaving, consumer crash (missed heartbeat), topic partition count change. <strong>Protocols:</strong> (1) <em>Eager Rebalance (stop-the-world, default)</em>: all consumers revoke ALL partitions, then the group leader (elected consumer) reassigns. No consumption during rebalance. (2) <em>Cooperative/Incremental Rebalance (modern default)</em>: only partitions being moved are temporarily revoked. Other consumers keep processing. Far less disruptive. (3) <em>Static Group Membership</em> (<code>group.instance.id</code>): consumer retains its partition assignment after restart for up to <code>session.timeout.ms</code>, avoiding rebalance on predictable restarts (e.g., rolling deploys).</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q10</span><span class="qa-q-text">What are the limitations of Kafka? When would you NOT use it?</span></div>
+      <div class="qa-a">
+        <p><strong>Limitations:</strong> (1) No native support for per-message TTL (retention is at segment/topic level). (2) No built-in message routing/filtering at the broker (no RabbitMQ-style exchange patterns). (3) Per-partition ordering only — no global ordering at scale. (4) Consumers can only be as parallel as the number of partitions. (5) Operational complexity: tuning network threads, page cache, partition counts. (6) High latency at very low throughput scenarios (if you send one message/hour, Kafka overhead is significant). <strong>Don't use Kafka for:</strong> Task queues with per-message ack/nack, priority queues, RPC request-reply patterns, very low volume (use Redis Streams or RabbitMQ), or when you need per-message deletion (use a database).</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q11</span><span class="qa-q-text">Kafka vs RabbitMQ — when to choose which?</span></div>
+      <div class="qa-a">
+        <p><strong>Choose Kafka when:</strong> High throughput (millions/sec), you need message replay / event sourcing, multiple independent consumers need the same data, stream processing (Kafka Streams / Flink), long retention, ordered processing, audit logs. <strong>Choose RabbitMQ when:</strong> Complex routing (topic/fanout/direct exchanges), per-message ack/nack/requeue, task queues with priority, request-reply RPC patterns, low-throughput with immediate consumption, per-message TTL. Core difference: Kafka is a <em>log</em> (data stays, consumers read at their pace). RabbitMQ is a <em>queue</em> (messages are deleted after acknowledgment).</p>
+      </div>
+    </div>
+
+    <div class="qa-block">
+      <div class="qa-q"><span class="qa-q-badge">Q12</span><span class="qa-q-text">How does KRaft differ from the ZooKeeper-based architecture?</span></div>
+      <div class="qa-a">
+        <p><strong>ZooKeeper mode (deprecated/removed):</strong> Kafka metadata (topic configs, partition leaders, ISR) stored in external ZooKeeper. Leader election triggered via ZK ephemeral nodes. Limitation: ~200K partition max per cluster, complex dual-system ops. <strong>KRaft mode (Kafka 4.0+, mandatory):</strong> Kafka uses its own internal Raft consensus log to store metadata. A quorum of 3 or 5 controllers (which can also be brokers in combined mode) manages all metadata. Benefits: (1) No external ZooKeeper to manage/monitor. (2) Faster controller failover (ms vs seconds). (3) Millions of partitions per cluster. (4) Simpler deployment and ops. (5) Metadata changes are committed atomically via the Raft log, not via ZK watches. The active controller acts as the Raft leader; on controller failure, Raft elects a new leader.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════ 12. TRADEOFFS ══════════════════ -->
+  <div class="section" id="tradeoffs">
+    <div class="section-label"><span class="num">12</span><div class="bar"></div></div>
+    <h2>Design Tradeoffs & CAP Theorem</h2>
+
+    <h3>// Where Kafka Sits in CAP</h3>
+    <p>
+      Kafka is a <strong>CP system</strong> by default (Consistency + Partition Tolerance over Availability). With <code>unclean.leader.election.enable=false</code> and <code>min.insync.replicas=2</code>, Kafka will refuse writes (returning <code>NotEnoughReplicasException</code>) rather than risk data loss or inconsistency. In network partitions that isolate all ISR members, the partition becomes unavailable.
+    </p>
+    <p>
+      If you set <code>unclean.leader.election.enable=true</code>, it shifts toward <strong>AP</strong> (availability over consistency) — an out-of-sync replica can become leader, maintaining write availability at the cost of potentially losing committed messages.
+    </p>
+
+    <h3>// Key Tradeoff Summary</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tradeoff</th><th>Option A</th><th>Option B</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Durability vs Latency</strong></td><td>acks=all, min.isr=2 → strong durability, higher latency</td><td>acks=1 → faster but risk of data loss on leader failure</td></tr>
+          <tr><td><strong>Throughput vs Ordering</strong></td><td>More partitions → higher throughput, no global order</td><td>Single partition → strict global order, throughput limited</td></tr>
+          <tr><td><strong>Availability vs Consistency</strong></td><td>unclean.leader=true → always writable, may lose data</td><td>unclean.leader=false → may be unavailable, no data loss</td></tr>
+          <tr><td><strong>Throughput vs Latency</strong></td><td>linger.ms=20ms → batch large, high throughput, higher latency</td><td>linger.ms=0 → low latency, lower throughput</td></tr>
+          <tr><td><strong>Retention cost vs Replay</strong></td><td>Long retention → full replay, high storage cost</td><td>Short retention → low cost, limited historical access</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout success">
+      <div class="callout-title">Final Takeaway</div>
+      Kafka is fast because it makes OS-level choices that most systems ignore: sequential I/O, OS page cache over JVM heap, zero-copy sendfile, and batching. It scales because it decouples storage from compute, treats the partition as the atomic unit of parallelism, and removes external coordination bottlenecks (KRaft). And it's reliable because ISR-based replication gives you f-failure tolerance with only f+1 replicas — without the majority-vote overhead of Paxos/Raft for data.
+    </div>
+
+    <h3>// Technologies Stack Summary</h3>
+    <div class="tags">
+      <span class="tag orange">Java (JVM) — Broker</span>
+      <span class="tag blue">Scala — Historical codebase</span>
+      <span class="tag green">Linux sendfile() — Zero-copy</span>
+      <span class="tag purple">Raft Consensus — KRaft</span>
+      <span class="tag cyan">OS Page Cache — Message store</span>
+      <span class="tag gold">XFS / ext4 — Filesystem</span>
+      <span class="tag orange">NIO (Non-blocking I/O) — Network</span>
+      <span class="tag blue">Avro / Protobuf / JSON — Serialization</span>
+      <span class="tag green">Docker / K8s (Strimzi) — Deployment</span>
+      <span class="tag purple">Prometheus + Grafana — Monitoring</span>
+      <span class="tag cyan">Cruise Control — Auto-rebalancing</span>
+      <span class="tag gold">MirrorMaker2 — Geo-replication</span>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="footer">
+    <p style="margin-bottom:8px; font-size:14px; color:#e8eaf0;">
+      📌 Found this useful? Share it with your network. Drop your questions in the comments.
+    </p>
+    <p style="color:#6b7a94; font-size:11px;">
+      Sources: Apache Kafka Official Docs (kafka.apache.org) · Confluent Documentation (docs.confluent.io) · Confluent Developer Courses · Kafka Architecture 2025 (cloudurable.com) · Kafka 4.0 Release Notes
+    </p>
+    <p style="color:#3d4a5c; font-size:10px; margin-top:8px;">
+      #Kafka #SystemDesign #DistributedSystems #DataEngineering #BackendEngineering #Java #InterviewPrep
+    </p>
+  </div>
+
+</div>
+</body>
+</html>
